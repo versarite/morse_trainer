@@ -1,5 +1,5 @@
 # Morse Code Trainer with classic training formats
-# Writen with Claude support
+## Writen with Claude support
 
 A Windows Morse code training app, in two forms:
 

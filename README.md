@@ -1,6 +1,6 @@
 # Morse Code Trainer
 
-A Windows Morse code training app, in two forms:
+A multilingual Windows Morse code training app, in two forms:
 
 - **[`morse_trainer/`](morse_trainer/)** — a single-file C console version.
   Copy Practice, Koch method trainer, Send/Playback, and adjustable

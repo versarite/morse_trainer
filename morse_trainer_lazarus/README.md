@@ -40,6 +40,10 @@ device Windows already has set as default.
   either; see "Interface language" below.
 - `MorseTrainer.lpi` — a best-effort Lazarus project file. See "Opening
   the project" below if it doesn't load cleanly.
+- `MorseTrainer.ini` — created automatically next to the compiled `.exe`
+  the first time you close the app; holds your saved Settings-tab values.
+  Not something you need to create or edit by hand; see "Settings are
+  saved between runs" below.
 
 ## Troubleshooting: "unit Interfaces not found"
 
@@ -125,7 +129,9 @@ Project Options → Compiler Options → Config and Target).
     way — see the next section for the same text.
 - **Settings** — character speed (WPM), Farnsworth (effective) spacing
   speed, tone frequency (300–1200 Hz, default 700 Hz), and interface
-  language. Changes apply immediately to the next character played.
+  language. Changes apply immediately to the next character played, and
+  are saved automatically when you close the app — see "Settings are
+  saved between runs" below.
 
 ## Why characters/min, not just WPM (Random Text tab)
 
@@ -168,6 +174,39 @@ Adding another language means adding one more array to `uLocale.pas`
 in place) plus one line each in `T`, `LanguageName`, and
 `DetectSystemLanguage` — nothing in `uMain.pas` needs to change, since
 the Settings-tab dropdown is populated from `TAppLanguage` automatically.
+
+## Settings are saved between runs
+
+The Settings tab now persists to a plain `.ini` file next to the compiled
+`.exe` (e.g. `MorseTrainer.ini`), so your character speed, Farnsworth
+setting, tone frequency, and interface language survive closing and
+reopening the app — no more resetting to the defaults every launch. It's
+loaded on startup (after the window is built, overriding the built-in
+defaults) and saved automatically when you close the window; if the exe's
+folder isn't writable (e.g. installed under `Program Files` without
+elevation) saving is silently skipped rather than causing an error on
+close. Delete the `.ini` file any time to reset to defaults. The Koch
+Trainer's unlocked-character progress is *not* included — it still resets
+each run, same as before.
+
+## Settings-tab text no longer overflows the window
+
+Lazarus's `TLabel` only wraps text at a given width when its `AutoSize`
+property is explicitly turned off — left at its default (`True`), the
+label ignores `WordWrap` entirely and renders its whole caption as one
+long line, which is what was pushing the Farnsworth explanation text past
+the edge of the Settings tab. That's fixed now (`AutoSize := False` plus
+an explicit `Width`/`Height`), and the same fix was applied to every
+instructional label on every tab as a precaution, since several
+translations run longer than the English text. Checkboxes and radio
+buttons have no wrapping support at all in Lazarus, so those (the
+Farnsworth checkbox, the Random Text source options, the "exact speed for
+this run" checkbox) were instead given generous fixed widths so the
+longest translation still fits on one line. The main window is a bit
+wider and taller than before (620×600) to comfortably fit all of this,
+and the Random Text tab's "exact speed" checkbox and its spinner now sit
+on separate rows instead of side by side, so a long translation of the
+checkbox text can never run into the spinner next to it.
 
 ## German umlauts and extra punctuation
 
@@ -253,3 +292,10 @@ device/driver).
 - The Koch level persists only for the lifetime of the running app (same
   as the C version); it resets when you close the program. Persisting it
   to disk between runs is a small addition if you want it.
+## License
+
+This program is free software: you can redistribute it and/or modify it under the terms of
+the GNU General Public License, version 3 (see `LICENSE`). Copyright (c) 2026 DL1BWA/AC1WW.
+
+It is built with the Free Pascal runtime and the Lazarus LCL (modified LGPL), BGRABitmap
+(modified LGPL) and pasjpeg (Independent JPEG Group licence).

@@ -12,7 +12,7 @@ interface
 
 uses
   Classes, SysUtils, Math, Forms, Controls, StdCtrls, ComCtrls, Spin, Dialogs,
-  uMorseSound, uLocale;
+  IniFiles, uMorseSound, uLocale;
 
 type
 
@@ -111,8 +111,12 @@ type
 
     procedure SettingsChanged(Sender: TObject);
     procedure LanguageChanged(Sender: TObject);
+
+    procedure LoadSettingsFromIni;
+    procedure SaveSettingsToIni;
   public
     constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
   end;
 
 var
@@ -128,8 +132,8 @@ begin
   Randomize;
 
   Caption := 'Morse Code Trainer';
-  Width := 580;
-  Height := 560;
+  Width := 620;
+  Height := 600;
   Position := poScreenCenter;
 
   Settings.WPM := 20;
@@ -165,6 +169,81 @@ begin
   // captions first -- that's harmless, ApplyLocale immediately overwrites
   // them, and it keeps each tab's construction code readable on its own.
   ApplyLocale;
+
+  // Overrides the defaults above with whatever was saved last time (if
+  // anything was). Safe to call even on first run: when the ini file
+  // doesn't exist yet, every ReadXxx below just returns the default we
+  // pass it, so this is a no-op.
+  LoadSettingsFromIni;
+end;
+
+destructor TForm1.Destroy;
+begin
+  SaveSettingsToIni;
+  inherited Destroy;
+end;
+
+// Keeps the saved settings next to the compiled exe, so the app stays a
+// single portable folder -- no registry, no per-user AppData entry to
+// hunt down if you want to reset it or carry settings to another PC.
+function SettingsFileName: String;
+begin
+  Result := ChangeFileExt(Application.ExeName, '.ini');
+end;
+
+procedure TForm1.LoadSettingsFromIni;
+var
+  Ini: TIniFile;
+  LangIndex: Integer;
+begin
+  try
+    Ini := TIniFile.Create(SettingsFileName);
+    try
+      speWPM.Value := Ini.ReadInteger('Settings', 'WPM', speWPM.Value);
+      cbUseFarnsworth.Checked := Ini.ReadBool('Settings', 'UseFarnsworth', cbUseFarnsworth.Checked);
+      speFarnsworth.Value := Ini.ReadInteger('Settings', 'FarnsworthWPM', speFarnsworth.Value);
+      speFreq.Value := Ini.ReadInteger('Settings', 'ToneFreqHz', speFreq.Value);
+      LangIndex := Ini.ReadInteger('Settings', 'Language', Ord(CurrentLang));
+      if (LangIndex >= 0) and (LangIndex < LanguageCount) then
+        CurrentLang := TAppLanguage(LangIndex);
+    finally
+      Ini.Free;
+    end;
+  except
+    // Missing/unreadable ini: just carry on with whatever the tabs were
+    // already built with -- never block startup over this.
+  end;
+
+  // Re-derives Settings.* and the Farnsworth enabled/clamped state from
+  // whatever was just loaded (same normalization every spinedit/checkbox
+  // change goes through), then refreshes the dropdown and every caption to
+  // match the loaded language.
+  SettingsChanged(nil);
+  if (cboLanguage <> nil) and (cboLanguage.ItemIndex <> Ord(CurrentLang)) then
+    cboLanguage.ItemIndex := Ord(CurrentLang);
+  ApplyLocale;
+end;
+
+procedure TForm1.SaveSettingsToIni;
+var
+  Ini: TIniFile;
+begin
+  try
+    Ini := TIniFile.Create(SettingsFileName);
+    try
+      Ini.WriteInteger('Settings', 'WPM', speWPM.Value);
+      Ini.WriteBool('Settings', 'UseFarnsworth', cbUseFarnsworth.Checked);
+      Ini.WriteInteger('Settings', 'FarnsworthWPM', speFarnsworth.Value);
+      Ini.WriteInteger('Settings', 'ToneFreqHz', speFreq.Value);
+      Ini.WriteInteger('Settings', 'Language', Ord(CurrentLang));
+    finally
+      Ini.Free;
+    end;
+  except
+    // Best-effort: if the exe's folder isn't writable (e.g. installed under
+    // Program Files without elevation), just skip saving rather than throw
+    // on application close.
+  end;
 end;
 
 { ------------------------------------------------------------------ }
@@ -177,41 +256,49 @@ begin
   lblCopyInstructions.Parent := tsCopy;
   lblCopyInstructions.Left := 16; lblCopyInstructions.Top := 16;
   lblCopyInstructions.Caption := 'Click Start, then type the character you hear and press Enter.';
+  // AutoSize defaults to True, which makes a TLabel ignore WordWrap/Width
+  // entirely and render its whole Caption as one line -- fine for English,
+  // but several translations of this run long enough to run off the edge
+  // of the form. Turning AutoSize off is what makes WordWrap/Width actually
+  // take effect, for every instructional label on every tab below.
+  lblCopyInstructions.AutoSize := False;
+  lblCopyInstructions.WordWrap := True;
+  lblCopyInstructions.Width := 560; lblCopyInstructions.Height := 36;
 
   btnCopyStart := TButton.Create(Self);
   btnCopyStart.Parent := tsCopy;
-  btnCopyStart.Left := 16; btnCopyStart.Top := 48; btnCopyStart.Width := 90;
+  btnCopyStart.Left := 16; btnCopyStart.Top := 60; btnCopyStart.Width := 90;
   btnCopyStart.Caption := 'Start';
   btnCopyStart.OnClick := @CopyStartClick;
 
   btnCopyStop := TButton.Create(Self);
   btnCopyStop.Parent := tsCopy;
-  btnCopyStop.Left := 112; btnCopyStop.Top := 48; btnCopyStop.Width := 90;
+  btnCopyStop.Left := 112; btnCopyStop.Top := 60; btnCopyStop.Width := 90;
   btnCopyStop.Caption := 'Stop';
   btnCopyStop.Enabled := False;
   btnCopyStop.OnClick := @CopyStopClick;
 
   lblCopyYourAnswer := TLabel.Create(Self);
   lblCopyYourAnswer.Parent := tsCopy;
-  lblCopyYourAnswer.Left := 16; lblCopyYourAnswer.Top := 92;
+  lblCopyYourAnswer.Left := 16; lblCopyYourAnswer.Top := 104;
   lblCopyYourAnswer.Caption := 'Your answer:';
 
   edtCopyAnswer := TEdit.Create(Self);
   edtCopyAnswer.Parent := tsCopy;
-  edtCopyAnswer.Left := 100; edtCopyAnswer.Top := 88; edtCopyAnswer.Width := 50;
+  edtCopyAnswer.Left := 100; edtCopyAnswer.Top := 100; edtCopyAnswer.Width := 50;
   edtCopyAnswer.MaxLength := 1;
   edtCopyAnswer.Enabled := False;
   edtCopyAnswer.OnKeyPress := @CopyAnswerKeyPress;
 
   lblCopyScore := TLabel.Create(Self);
   lblCopyScore.Parent := tsCopy;
-  lblCopyScore.Left := 16; lblCopyScore.Top := 124;
+  lblCopyScore.Left := 16; lblCopyScore.Top := 136;
   lblCopyScore.Caption := 'Score: 0/0 (0.0%)';
 
   memCopyLog := TMemo.Create(Self);
   memCopyLog.Parent := tsCopy;
-  memCopyLog.Left := 16; memCopyLog.Top := 152;
-  memCopyLog.Width := 520; memCopyLog.Height := 220;
+  memCopyLog.Left := 16; memCopyLog.Top := 168;
+  memCopyLog.Width := 560; memCopyLog.Height := 240;
   memCopyLog.ReadOnly := True;
   memCopyLog.ScrollBars := ssVertical;
   memCopyLog.Anchors := [akLeft, akTop, akRight, akBottom];
@@ -290,46 +377,49 @@ begin
   lblKochInstructions.Parent := tsKoch;
   lblKochInstructions.Left := 16; lblKochInstructions.Top := 16;
   lblKochInstructions.Caption := 'Adaptive trainer: clear a 20-character round at >=90% to unlock the next character.';
+  lblKochInstructions.AutoSize := False;
+  lblKochInstructions.WordWrap := True;
+  lblKochInstructions.Width := 560; lblKochInstructions.Height := 36;
 
   lblKochChars := TLabel.Create(Self);
   lblKochChars.Parent := tsKoch;
-  lblKochChars.Left := 16; lblKochChars.Top := 40;
+  lblKochChars.Left := 16; lblKochChars.Top := 56;
   lblKochChars.Caption := 'Characters: ' + Copy(KochOrder, 1, KochLevel);
 
   btnKochStart := TButton.Create(Self);
   btnKochStart.Parent := tsKoch;
-  btnKochStart.Left := 16; btnKochStart.Top := 72; btnKochStart.Width := 90;
+  btnKochStart.Left := 16; btnKochStart.Top := 88; btnKochStart.Width := 90;
   btnKochStart.Caption := 'Start Round';
   btnKochStart.OnClick := @KochStartClick;
 
   btnKochStop := TButton.Create(Self);
   btnKochStop.Parent := tsKoch;
-  btnKochStop.Left := 112; btnKochStop.Top := 72; btnKochStop.Width := 90;
+  btnKochStop.Left := 112; btnKochStop.Top := 88; btnKochStop.Width := 90;
   btnKochStop.Caption := 'Stop';
   btnKochStop.Enabled := False;
   btnKochStop.OnClick := @KochStopClick;
 
   lblKochYourAnswer := TLabel.Create(Self);
   lblKochYourAnswer.Parent := tsKoch;
-  lblKochYourAnswer.Left := 16; lblKochYourAnswer.Top := 116;
+  lblKochYourAnswer.Left := 16; lblKochYourAnswer.Top := 132;
   lblKochYourAnswer.Caption := 'Your answer:';
 
   edtKochAnswer := TEdit.Create(Self);
   edtKochAnswer.Parent := tsKoch;
-  edtKochAnswer.Left := 100; edtKochAnswer.Top := 112; edtKochAnswer.Width := 50;
+  edtKochAnswer.Left := 100; edtKochAnswer.Top := 128; edtKochAnswer.Width := 50;
   edtKochAnswer.MaxLength := 1;
   edtKochAnswer.Enabled := False;
   edtKochAnswer.OnKeyPress := @KochAnswerKeyPress;
 
   lblKochScore := TLabel.Create(Self);
   lblKochScore.Parent := tsKoch;
-  lblKochScore.Left := 16; lblKochScore.Top := 148;
+  lblKochScore.Left := 16; lblKochScore.Top := 164;
   lblKochScore.Caption := 'Score: 0/0 (0.0%)';
 
   memKochLog := TMemo.Create(Self);
   memKochLog.Parent := tsKoch;
-  memKochLog.Left := 16; memKochLog.Top := 176;
-  memKochLog.Width := 520; memKochLog.Height := 196;
+  memKochLog.Left := 16; memKochLog.Top := 196;
+  memKochLog.Width := 560; memKochLog.Height := 220;
   memKochLog.ReadOnly := True;
   memKochLog.ScrollBars := ssVertical;
   memKochLog.Anchors := [akLeft, akTop, akRight, akBottom];
@@ -436,26 +526,29 @@ begin
   lblSendInstructions.Parent := tsSend;
   lblSendInstructions.Left := 16; lblSendInstructions.Top := 16;
   lblSendInstructions.Caption := 'Type text below and click Play to hear it in Morse.';
+  lblSendInstructions.AutoSize := False;
+  lblSendInstructions.WordWrap := True;
+  lblSendInstructions.Width := 560; lblSendInstructions.Height := 36;
 
   edtSendText := TEdit.Create(Self);
   edtSendText.Parent := tsSend;
-  edtSendText.Left := 16; edtSendText.Top := 48; edtSendText.Width := 400;
+  edtSendText.Left := 16; edtSendText.Top := 60; edtSendText.Width := 440;
 
   btnSendPlay := TButton.Create(Self);
   btnSendPlay.Parent := tsSend;
-  btnSendPlay.Left := 424; btnSendPlay.Top := 46; btnSendPlay.Width := 90;
+  btnSendPlay.Left := 464; btnSendPlay.Top := 58; btnSendPlay.Width := 90;
   btnSendPlay.Caption := 'Play';
   btnSendPlay.OnClick := @SendPlayClick;
 
   lblMorsePatternLabel := TLabel.Create(Self);
   lblMorsePatternLabel.Parent := tsSend;
-  lblMorsePatternLabel.Left := 16; lblMorsePatternLabel.Top := 84;
+  lblMorsePatternLabel.Left := 16; lblMorsePatternLabel.Top := 96;
   lblMorsePatternLabel.Caption := 'Morse pattern:';
 
   memSendPattern := TMemo.Create(Self);
   memSendPattern.Parent := tsSend;
-  memSendPattern.Left := 16; memSendPattern.Top := 108;
-  memSendPattern.Width := 520; memSendPattern.Height := 260;
+  memSendPattern.Left := 16; memSendPattern.Top := 120;
+  memSendPattern.Width := 560; memSendPattern.Height := 280;
   memSendPattern.ReadOnly := True;
   memSendPattern.ScrollBars := ssVertical;
   memSendPattern.WordWrap := True;
@@ -592,36 +685,51 @@ begin
   lblRandomInstructions.Parent := tsRandom;
   lblRandomInstructions.Left := 16; lblRandomInstructions.Top := 16;
   lblRandomInstructions.Caption := 'Choose a source, then click Play. Each run uses 250 characters.';
+  lblRandomInstructions.AutoSize := False;
+  lblRandomInstructions.WordWrap := True;
+  lblRandomInstructions.Width := 560; lblRandomInstructions.Height := 32;
 
+  // TRadioButton/TCheckBox have no WordWrap property at all in LCL, and
+  // also default to AutoSize=True (sizing to fit their Caption on one
+  // line rather than respecting Width) -- so for these, the fix is a
+  // generous explicit Width with AutoSize off, rather than wrapping.
+  // Some translations of rbFileText in particular run close to 90
+  // characters.
   rbLetters := TRadioButton.Create(Self);
   rbLetters.Parent := tsRandom;
-  rbLetters.Left := 16; rbLetters.Top := 44;
+  rbLetters.Left := 16; rbLetters.Top := 56;
+  rbLetters.AutoSize := False;
+  rbLetters.Width := 560; rbLetters.Height := 20;
   rbLetters.Caption := '250 random letters, in groups of 5';
   rbLetters.Checked := True;
   rbLetters.OnClick := @RandomModeClick;
 
   rbNumbers := TRadioButton.Create(Self);
   rbNumbers.Parent := tsRandom;
-  rbNumbers.Left := 16; rbNumbers.Top := 68;
+  rbNumbers.Left := 16; rbNumbers.Top := 80;
+  rbNumbers.AutoSize := False;
+  rbNumbers.Width := 560; rbNumbers.Height := 20;
   rbNumbers.Caption := '250 random numbers, in groups of 5';
   rbNumbers.OnClick := @RandomModeClick;
 
   rbFileText := TRadioButton.Create(Self);
   rbFileText.Parent := tsRandom;
-  rbFileText.Left := 16; rbFileText.Top := 92;
+  rbFileText.Left := 16; rbFileText.Top := 104;
+  rbFileText.AutoSize := False;
+  rbFileText.Width := 560; rbFileText.Height := 20;
   rbFileText.Caption := 'Load a text file and play 250 characters from a random position';
   rbFileText.OnClick := @RandomModeClick;
 
   btnBrowseFile := TButton.Create(Self);
   btnBrowseFile.Parent := tsRandom;
-  btnBrowseFile.Left := 36; btnBrowseFile.Top := 116; btnBrowseFile.Width := 100;
+  btnBrowseFile.Left := 36; btnBrowseFile.Top := 128; btnBrowseFile.Width := 100;
   btnBrowseFile.Caption := 'Browse...';
   btnBrowseFile.Enabled := False;
   btnBrowseFile.OnClick := @BrowseFileClick;
 
   lblFileInfo := TLabel.Create(Self);
   lblFileInfo.Parent := tsRandom;
-  lblFileInfo.Left := 144; lblFileInfo.Top := 120;
+  lblFileInfo.Left := 144; lblFileInfo.Top := 132;
   lblFileInfo.Caption := 'No file loaded.';
 
   OpenDialog1 := TOpenDialog.Create(Self);
@@ -633,34 +741,42 @@ begin
   // noticeably lower cpm than a pure-letter group at the same WPM. This
   // lets a run be dialed to an exact cpm regardless of which source is
   // selected; it only affects this one Play run, not the Settings tab.
+  //
+  // The checkbox gets its own full-width row rather than sharing one with
+  // the spinner -- some translations of its caption run long enough that
+  // sharing a row risked the spinner overlapping the checkbox's own text.
+  // The spinner and unit label sit on the row below instead, so there's
+  // no horizontal collision regardless of caption length in any language.
   cbTargetRate := TCheckBox.Create(Self);
   cbTargetRate.Parent := tsRandom;
-  cbTargetRate.Left := 16; cbTargetRate.Top := 148; cbTargetRate.Width := 330;
+  cbTargetRate.Left := 16; cbTargetRate.Top := 160;
+  cbTargetRate.AutoSize := False;
+  cbTargetRate.Width := 560; cbTargetRate.Height := 20;
   cbTargetRate.Caption := 'Set an exact speed for this run (characters/min)';
   cbTargetRate.Checked := False;
   cbTargetRate.OnClick := @TargetRateClick;
 
   speTargetCPM := TSpinEdit.Create(Self);
   speTargetCPM.Parent := tsRandom;
-  speTargetCPM.Left := 352; speTargetCPM.Top := 144; speTargetCPM.Width := 70;
+  speTargetCPM.Left := 36; speTargetCPM.Top := 188; speTargetCPM.Width := 70;
   speTargetCPM.MinValue := 40; speTargetCPM.MaxValue := 300; speTargetCPM.Increment := 10;
   speTargetCPM.Value := 100;
   speTargetCPM.Enabled := False;
 
   lblCpmUnit := TLabel.Create(Self);
   lblCpmUnit.Parent := tsRandom;
-  lblCpmUnit.Left := 428; lblCpmUnit.Top := 148;
+  lblCpmUnit.Left := 112; lblCpmUnit.Top := 192;
   lblCpmUnit.Caption := 'characters/min';
 
   btnRandomPlay := TButton.Create(Self);
   btnRandomPlay.Parent := tsRandom;
-  btnRandomPlay.Left := 16; btnRandomPlay.Top := 180; btnRandomPlay.Width := 90;
+  btnRandomPlay.Left := 16; btnRandomPlay.Top := 220; btnRandomPlay.Width := 90;
   btnRandomPlay.Caption := 'Play';
   btnRandomPlay.OnClick := @RandomPlayClick;
 
   btnRandomStop := TButton.Create(Self);
   btnRandomStop.Parent := tsRandom;
-  btnRandomStop.Left := 112; btnRandomStop.Top := 180; btnRandomStop.Width := 90;
+  btnRandomStop.Left := 112; btnRandomStop.Top := 220; btnRandomStop.Width := 90;
   btnRandomStop.Caption := 'Stop';
   btnRandomStop.Enabled := False;
   btnRandomStop.OnClick := @RandomStopClick;
@@ -671,24 +787,24 @@ begin
   // than cluttering the tab itself.
   btnContext := TButton.Create(Self);
   btnContext.Parent := tsRandom;
-  btnContext.Left := 300; btnContext.Top := 180; btnContext.Width := 110;
+  btnContext.Left := 300; btnContext.Top := 220; btnContext.Width := 110;
   btnContext.Caption := 'Context';
   btnContext.OnClick := @ContextClick;
 
   lblRandomProgress := TLabel.Create(Self);
   lblRandomProgress.Parent := tsRandom;
-  lblRandomProgress.Left := 16; lblRandomProgress.Top := 216;
+  lblRandomProgress.Left := 16; lblRandomProgress.Top := 256;
   lblRandomProgress.Caption := '';
 
   lblRandomRate := TLabel.Create(Self);
   lblRandomRate.Parent := tsRandom;
-  lblRandomRate.Left := 16; lblRandomRate.Top := 236;
+  lblRandomRate.Left := 16; lblRandomRate.Top := 276;
   lblRandomRate.Caption := '';
 
   memRandomText := TMemo.Create(Self);
   memRandomText.Parent := tsRandom;
-  memRandomText.Left := 16; memRandomText.Top := 260;
-  memRandomText.Width := 520; memRandomText.Height := 160;
+  memRandomText.Left := 16; memRandomText.Top := 300;
+  memRandomText.Width := 560; memRandomText.Height := 180;
   memRandomText.ReadOnly := True;
   memRandomText.ScrollBars := ssVertical;
   memRandomText.WordWrap := True;
@@ -923,7 +1039,13 @@ begin
   cbUseFarnsworth := TCheckBox.Create(Self);
   cbUseFarnsworth.Parent := tsSettings;
   cbUseFarnsworth.Left := 16; cbUseFarnsworth.Top := 56;
-  cbUseFarnsworth.Width := 480;
+  // TCheckBox has no WordWrap property and defaults to AutoSize=True
+  // (sizing to fit its Caption on one line instead of respecting Width),
+  // so some translations of this caption could otherwise run past the
+  // checkbox's own box. AutoSize off + a generous fixed Width keeps it on
+  // one line that fits every language.
+  cbUseFarnsworth.AutoSize := False;
+  cbUseFarnsworth.Width := 560; cbUseFarnsworth.Height := 20;
   cbUseFarnsworth.Caption := 'Use slower spacing between letters/words (Farnsworth method)';
   cbUseFarnsworth.Checked := False;
   cbUseFarnsworth.OnClick := @SettingsChanged;
@@ -960,17 +1082,26 @@ begin
     'as the letters themselves: true character speed, e.g. real 40 WPM ' +
     'throughout. Turn it on only if you want slower, beginner-friendly ' +
     'gaps while keeping each letter''s own sound realistic.';
+  // *** This is the overflow bug: TLabel.AutoSize defaults to True, which
+  // makes the label IGNORE WordWrap and Width entirely and render its
+  // whole Caption as one long single line -- that line was running out
+  // past the right edge of the form. Setting AutoSize to False is what
+  // makes WordWrap/Width actually take effect; Height has to be set by
+  // hand too, since LCL won't auto-grow it once AutoSize is off. 140px is
+  // enough for the longest translation of this paragraph (around 7
+  // wrapped lines) at the default UI font size. ***
+  lblFarnsworthExplain.AutoSize := False;
   lblFarnsworthExplain.WordWrap := True;
-  lblFarnsworthExplain.Width := 500;
+  lblFarnsworthExplain.Width := 560; lblFarnsworthExplain.Height := 140;
 
   lblLanguage := TLabel.Create(Self);
   lblLanguage.Parent := tsSettings;
-  lblLanguage.Left := 16; lblLanguage.Top := 300;
+  lblLanguage.Left := 16; lblLanguage.Top := 320;
   lblLanguage.Caption := 'Language:';
 
   cboLanguage := TComboBox.Create(Self);
   cboLanguage.Parent := tsSettings;
-  cboLanguage.Left := 260; cboLanguage.Top := 296; cboLanguage.Width := 160;
+  cboLanguage.Left := 260; cboLanguage.Top := 316; cboLanguage.Width := 200;
   cboLanguage.Style := csDropDownList;
   for i := 0 to LanguageCount - 1 do
     cboLanguage.Items.Add(LanguageName(TAppLanguage(i)));

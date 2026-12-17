@@ -8,6 +8,8 @@ uses
   uMorseSound,
   uMain;
 
+{$R *.res}
+
 begin
   Application.Title := 'Morse Code Trainer';
   Application.Scaled := True;

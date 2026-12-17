@@ -17,7 +17,7 @@ unit uLocale;
 interface
 
 uses
-  Windows, SysUtils;
+  SysUtils;
 
 type
   TAppLanguage = (
@@ -81,6 +81,14 @@ function LanguageName(Lang: TAppLanguage): String;
 function DetectSystemLanguage: TAppLanguage;
 
 implementation
+
+// Declared directly from kernel32.dll rather than relying on the Windows
+// unit to export it -- some FPC/Lazarus versions' Windows unit don't
+// declare GetUserDefaultUILanguage, which otherwise fails the build with
+// "Identifier not found". It's been part of kernel32 since Windows 2000,
+// so this is safe on any Windows target this project cares about.
+function GetUserDefaultUILanguage: Word; stdcall;
+  external 'kernel32' name 'GetUserDefaultUILanguage';
 
 const
   EN: array[TStrID] of String = (

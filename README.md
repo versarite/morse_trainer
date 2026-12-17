@@ -32,7 +32,8 @@ have gone into the Lazarus version.
 
 This project is licensed under [Creative Commons
 Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)](https://creativecommons.org/licenses/by-nc/4.0/).
+Copyright (c) 2026 DL1BWA/AC1WW.
 
 You're free to use, copy, modify, and share this project for any
 **non-commercial** purpose, as long as you give appropriate credit. See
-the [`LICENSE`](LICENSE) file for the full terms.
+the LICENSE file for the full terms.

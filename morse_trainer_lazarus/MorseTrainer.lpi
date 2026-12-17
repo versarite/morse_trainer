@@ -12,6 +12,7 @@
       <Title Value="MorseTrainer"/>
       <UseAppBundle Value="False"/>
       <ResourceType Value="res"/>
+      <Icon Value="0"/>
     </General>
     <BuildModes>
       <Item Name="Default" Default="True"/>
@@ -36,12 +37,10 @@
       <Unit>
         <Filename Value="uMain.pas"/>
         <IsPartOfProject Value="True"/>
-        <UnitName Value="uMain"/>
       </Unit>
       <Unit>
         <Filename Value="uMorseSound.pas"/>
         <IsPartOfProject Value="True"/>
-        <UnitName Value="uMorseSound"/>
       </Unit>
     </Units>
   </ProjectOptions>
@@ -51,13 +50,9 @@
       <Filename Value="MorseTrainer"/>
     </Target>
     <SearchPaths>
+      <IncludeFiles Value="$(ProjOutDir)"/>
       <OtherUnitFiles Value="."/>
       <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
-    <Linking>
-      <Debugging>
-        <UseHeaptrc Value="False"/>
-      </Debugging>
-    </Linking>
   </CompilerOptions>
 </CONFIG>

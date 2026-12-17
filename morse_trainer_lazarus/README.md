@@ -35,6 +35,9 @@ device Windows already has set as default.
   nothing extra to keep in sync — just these `.pas` files.
 - `uMorseSound.pas` — the audio engine (Morse table, tone/silence
   generation, timing, playback). No GUI dependency; reusable elsewhere.
+- `uLocale.pas` — interface-language text (English, German, Spanish,
+  French, Italian, Portuguese, Chinese, Russian). No GUI dependency
+  either; see "Interface language" below.
 - `MorseTrainer.lpi` — a best-effort Lazarus project file. See "Opening
   the project" below if it doesn't load cleanly.
 
@@ -107,10 +110,64 @@ Project Options → Compiler Options → Config and Target).
   shown above the log so you can check your copy afterwards. It plays
   group-by-group (word-by-word for a loaded file) so the Stop button
   stays responsive throughout — you don't have to wait for the whole 250
-  characters to finish.
+  characters to finish. Also on this tab:
+  - **Actual rate readout.** After each Play, a line under the Play/Stop
+    buttons shows the *real* characters/min and WPM the run just played
+    at, measured from the generated audio rather than assumed from the
+    Settings-tab WPM. See "Why characters/min, not just WPM" below for
+    why these can differ.
+  - **"Set an exact speed for this run (characters/min)".** Check this
+    and dial a target in the spinner next to it (steps of 10, matching
+    classic competition speed steps) to have the WPM for *this run only*
+    computed so the run lands on that exact cpm — the Settings tab's own
+    WPM is untouched.
+  - **Context button.** Explains, in a popup, why this tab is built this
+    way — see the next section for the same text.
 - **Settings** — character speed (WPM), Farnsworth (effective) spacing
-  speed, and tone frequency (300–1200 Hz, default 700 Hz). Changes apply
-  immediately to the next character played.
+  speed, tone frequency (300–1200 Hz, default 700 Hz), and interface
+  language. Changes apply immediately to the next character played.
+
+## Why characters/min, not just WPM (Random Text tab)
+
+Classic High-Speed Telegraphy (HST) competitions score speed in
+**characters per minute (cpm)** on a standard 250-character text —
+exactly the length this tab already used — testing letters and figures
+*separately*, usually in steps of 10 cpm (100, 110, 120, …). Figures are
+harder: every digit's Morse code is five elements long, so a pure-digit
+run at a given WPM comes out at a noticeably lower cpm than a pure-letter
+run at that same WPM. WPM alone only maps cleanly onto cpm for
+PARIS-shaped text, which is why "40 WPM" can sound like a different
+actual speed depending on whether you're running letters, figures, or
+ordinary mixed text. That's what the actual-rate readout and the
+characters/min target control (both described above) are for. Copying
+gets noticeably harder well before the extreme end — already around 130
+cpm it starts to demand shortcuts — and roughly 200 cpm is about where
+human copying tops out; at these speeds people write using their own
+personal shorthand rather than full characters, since there's no time to
+write letter-for-letter. The same text is also available from the tab
+itself via the **Context** button.
+
+## Interface language
+
+`uLocale.pas` holds the UI text (tab names, buttons, labels, status
+messages) in eight languages: English, German, Spanish, French, Italian,
+Portuguese, Chinese, and Russian. On first launch the app guesses a
+starting language from Windows' own UI language
+(`GetUserDefaultUILanguage`), falling back to English for anything not in
+the list. You can override it
+any time from the **Language** dropdown at the bottom of the Settings
+tab — it re-applies every caption immediately, no restart needed.
+
+This only translates the interface itself. The Morse alphabet, and the
+character sets used by Copy Practice/Koch Trainer/Random Text, are
+unchanged by language — Morse code and the practice material are the
+same regardless of what language the buttons are labeled in.
+
+Adding another language means adding one more array to `uLocale.pas`
+(copy the shape of an existing one, e.g. `PT`, and translate each entry
+in place) plus one line each in `T`, `LanguageName`, and
+`DetectSystemLanguage` — nothing in `uMain.pas` needs to change, since
+the Settings-tab dropdown is populated from `TAppLanguage` automatically.
 
 ## German umlauts and extra punctuation
 

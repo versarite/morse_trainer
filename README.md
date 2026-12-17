@@ -1,5 +1,4 @@
-# Morse Code Trainer with classic training formats
-## Writen with Claude support
+# Morse Code Trainer
 
 A Windows Morse code training app, in two forms:
 
@@ -9,8 +8,7 @@ A Windows Morse code training app, in two forms:
 - **[`morse_trainer_lazarus/`](morse_trainer_lazarus/)** — a Lazarus
   (Free Pascal) GUI port with five tabs: Copy Practice, Koch Trainer,
   Send/Playback, Random Text (letter/number groups or a loaded text
-  file with full "umlaut" support), and Settings to set speed and pauses. 
-Builds with the Lazarus IDE or `lazbuild`.
+  file), and Settings. Builds with the Lazarus IDE or `lazbuild`.
 
 Both generate their own audio in software (a sine tone with a short
 fade in/out) and play it through the system's default sound device via

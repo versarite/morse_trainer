@@ -11,8 +11,8 @@ unit uMain;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, StdCtrls, ComCtrls, Spin, Dialogs,
-  uMorseSound;
+  Classes, SysUtils, Math, Forms, Controls, StdCtrls, ComCtrls, Spin, Dialogs,
+  uMorseSound, uLocale;
 
 type
 
@@ -27,7 +27,7 @@ type
     tsCopy, tsKoch, tsSend, tsRandom, tsSettings: TTabSheet;
 
     // Copy Practice tab
-    lblCopyScore: TLabel;
+    lblCopyInstructions, lblCopyYourAnswer, lblCopyScore: TLabel;
     edtCopyAnswer: TEdit;
     btnCopyStart, btnCopyStop: TButton;
     memCopyLog: TMemo;
@@ -36,7 +36,7 @@ type
     CopyTotal, CopyCorrect: Integer;
 
     // Koch Trainer tab
-    lblKochScore, lblKochChars: TLabel;
+    lblKochInstructions, lblKochYourAnswer, lblKochScore, lblKochChars: TLabel;
     edtKochAnswer: TEdit;
     btnKochStart, btnKochStop: TButton;
     memKochLog: TMemo;
@@ -45,30 +45,43 @@ type
     KochTotal, KochCorrect, KochRoundSize: Integer;
 
     // Send / Playback tab
+    lblSendInstructions, lblMorsePatternLabel: TLabel;
     edtSendText: TEdit;
     btnSendPlay: TButton;
     memSendPattern: TMemo;
 
     // Random Text tab
+    lblRandomInstructions: TLabel;
     rbLetters, rbNumbers, rbFileText: TRadioButton;
     btnBrowseFile: TButton;
     lblFileInfo: TLabel;
     OpenDialog1: TOpenDialog;
-    btnRandomPlay, btnRandomStop: TButton;
-    lblRandomProgress: TLabel;
+    cbTargetRate: TCheckBox;
+    speTargetCPM: TSpinEdit;
+    lblCpmUnit: TLabel;
+    btnRandomPlay, btnRandomStop, btnContext: TButton;
+    lblRandomProgress, lblRandomRate: TLabel;
     memRandomText: TMemo;
     LoadedFileText, LoadedFileName: String;
     RandomFullText: String;
     RandomRunning, RandomStopRequested: Boolean;
+    // Actual throughput of the last generated/loaded Random Text run,
+    // measured from the real generated audio rather than assumed from the
+    // WPM setting -- see UpdateRandomRateLabel for why these can differ.
+    LastRandomCPM, LastRandomWPM: Double;
+    HasRandomRate: Boolean;
 
     // Settings tab
+    lblCharSpeed, lblEffectiveSpeed, lblToneFreq, lblFarnsworthExplain, lblLanguage: TLabel;
     speWPM, speFarnsworth, speFreq: TSpinEdit;
     cbUseFarnsworth: TCheckBox;
+    cboLanguage: TComboBox;
 
     procedure BuildCopyTab;
     procedure BuildKochTab;
     procedure BuildSendTab;
     procedure BuildSettingsTab;
+    procedure ApplyLocale;
 
     procedure UpdateCopyScoreLabel;
     procedure UpdateKochScoreLabel;
@@ -91,8 +104,13 @@ type
     procedure BrowseFileClick(Sender: TObject);
     procedure RandomPlayClick(Sender: TObject);
     procedure RandomStopClick(Sender: TObject);
+    procedure TargetRateClick(Sender: TObject);
+    procedure ContextClick(Sender: TObject);
+    procedure UpdateRandomRateLabel(const PlaySettings: TTrainerSettings);
+    procedure RefreshRandomRateLabel;
 
     procedure SettingsChanged(Sender: TObject);
+    procedure LanguageChanged(Sender: TObject);
   public
     constructor Create(AOwner: TComponent); override;
   end;
@@ -111,7 +129,7 @@ begin
 
   Caption := 'Morse Code Trainer';
   Width := 580;
-  Height := 440;
+  Height := 560;
   Position := poScreenCenter;
 
   Settings.WPM := 20;
@@ -140,6 +158,13 @@ begin
   BuildSendTab;
   BuildRandomTab;
   BuildSettingsTab;
+
+  // Re-applies every translated caption in the current language (detected
+  // from the Windows UI language, or whatever the Settings-tab dropdown
+  // was last set to). The Build*Tab calls above still set plain-English
+  // captions first -- that's harmless, ApplyLocale immediately overwrites
+  // them, and it keeps each tab's construction code readable on its own.
+  ApplyLocale;
 end;
 
 { ------------------------------------------------------------------ }
@@ -147,13 +172,11 @@ end;
 { ------------------------------------------------------------------ }
 
 procedure TForm1.BuildCopyTab;
-var
-  lbl: TLabel;
 begin
-  lbl := TLabel.Create(Self);
-  lbl.Parent := tsCopy;
-  lbl.Left := 16; lbl.Top := 16;
-  lbl.Caption := 'Click Start, then type the character you hear and press Enter.';
+  lblCopyInstructions := TLabel.Create(Self);
+  lblCopyInstructions.Parent := tsCopy;
+  lblCopyInstructions.Left := 16; lblCopyInstructions.Top := 16;
+  lblCopyInstructions.Caption := 'Click Start, then type the character you hear and press Enter.';
 
   btnCopyStart := TButton.Create(Self);
   btnCopyStart.Parent := tsCopy;
@@ -168,10 +191,10 @@ begin
   btnCopyStop.Enabled := False;
   btnCopyStop.OnClick := @CopyStopClick;
 
-  lbl := TLabel.Create(Self);
-  lbl.Parent := tsCopy;
-  lbl.Left := 16; lbl.Top := 92;
-  lbl.Caption := 'Your answer:';
+  lblCopyYourAnswer := TLabel.Create(Self);
+  lblCopyYourAnswer.Parent := tsCopy;
+  lblCopyYourAnswer.Left := 16; lblCopyYourAnswer.Top := 92;
+  lblCopyYourAnswer.Caption := 'Your answer:';
 
   edtCopyAnswer := TEdit.Create(Self);
   edtCopyAnswer.Parent := tsCopy;
@@ -199,7 +222,7 @@ var
   Pct: Double;
 begin
   if CopyTotal > 0 then Pct := 100.0 * CopyCorrect / CopyTotal else Pct := 0.0;
-  lblCopyScore.Caption := Format('Score: %d/%d (%.1f%%)', [CopyCorrect, CopyTotal, Pct]);
+  lblCopyScore.Caption := Format(T(sScoreFmt), [CopyCorrect, CopyTotal, Pct]);
 end;
 
 procedure TForm1.CopyStartClick(Sender: TObject);
@@ -222,7 +245,7 @@ begin
   btnCopyStart.Enabled := True;
   btnCopyStop.Enabled := False;
   edtCopyAnswer.Enabled := False;
-  memCopyLog.Lines.Add('Session stopped.');
+  memCopyLog.Lines.Add(T(sCopySessionStopped));
 end;
 
 procedure TForm1.CopyPlayNext;
@@ -248,10 +271,10 @@ begin
   if Guess = CopyTarget then
   begin
     Inc(CopyCorrect);
-    memCopyLog.Lines.Add(Format('%s -> correct', [Guess]));
+    memCopyLog.Lines.Add(Format(T(sCopyCorrectFmt), [Guess]));
   end
   else
-    memCopyLog.Lines.Add(Format('%s -> wrong (was %s)', [Guess, CopyTarget]));
+    memCopyLog.Lines.Add(Format(T(sCopyWrongFmt), [Guess, CopyTarget]));
 
   UpdateCopyScoreLabel;
   CopyPlayNext;
@@ -262,13 +285,11 @@ end;
 { ------------------------------------------------------------------ }
 
 procedure TForm1.BuildKochTab;
-var
-  lbl: TLabel;
 begin
-  lbl := TLabel.Create(Self);
-  lbl.Parent := tsKoch;
-  lbl.Left := 16; lbl.Top := 16;
-  lbl.Caption := 'Adaptive trainer: clear a 20-character round at >=90% to unlock the next character.';
+  lblKochInstructions := TLabel.Create(Self);
+  lblKochInstructions.Parent := tsKoch;
+  lblKochInstructions.Left := 16; lblKochInstructions.Top := 16;
+  lblKochInstructions.Caption := 'Adaptive trainer: clear a 20-character round at >=90% to unlock the next character.';
 
   lblKochChars := TLabel.Create(Self);
   lblKochChars.Parent := tsKoch;
@@ -288,10 +309,10 @@ begin
   btnKochStop.Enabled := False;
   btnKochStop.OnClick := @KochStopClick;
 
-  lbl := TLabel.Create(Self);
-  lbl.Parent := tsKoch;
-  lbl.Left := 16; lbl.Top := 116;
-  lbl.Caption := 'Your answer:';
+  lblKochYourAnswer := TLabel.Create(Self);
+  lblKochYourAnswer.Parent := tsKoch;
+  lblKochYourAnswer.Left := 16; lblKochYourAnswer.Top := 116;
+  lblKochYourAnswer.Caption := 'Your answer:';
 
   edtKochAnswer := TEdit.Create(Self);
   edtKochAnswer.Parent := tsKoch;
@@ -319,7 +340,7 @@ var
   Pct: Double;
 begin
   if KochTotal > 0 then Pct := 100.0 * KochCorrect / KochTotal else Pct := 0.0;
-  lblKochScore.Caption := Format('Score: %d/%d (%.1f%%)', [KochCorrect, KochTotal, Pct]);
+  lblKochScore.Caption := Format(T(sScoreFmt), [KochCorrect, KochTotal, Pct]);
 end;
 
 procedure TForm1.KochStartClick(Sender: TObject);
@@ -342,7 +363,7 @@ begin
   btnKochStart.Enabled := True;
   btnKochStop.Enabled := False;
   edtKochAnswer.Enabled := False;
-  memKochLog.Lines.Add('Round stopped early.');
+  memKochLog.Lines.Add(T(sKochRoundStoppedEarly));
 end;
 
 procedure TForm1.KochPlayNext;
@@ -371,10 +392,10 @@ begin
   if Guess = KochTarget then
   begin
     Inc(KochCorrect);
-    memKochLog.Lines.Add(Format('[%d/%d] %s -> correct', [KochTotal, KochRoundSize, Guess]));
+    memKochLog.Lines.Add(Format(T(sKochCorrectFmt), [KochTotal, KochRoundSize, Guess]));
   end
   else
-    memKochLog.Lines.Add(Format('[%d/%d] %s -> wrong (was %s)', [KochTotal, KochRoundSize, Guess, KochTarget]));
+    memKochLog.Lines.Add(Format(T(sKochWrongFmt), [KochTotal, KochRoundSize, Guess, KochTarget]));
 
   UpdateKochScoreLabel;
   KochPlayNext;
@@ -390,19 +411,19 @@ begin
   edtKochAnswer.Enabled := False;
 
   if KochTotal > 0 then Pct := 100.0 * KochCorrect / KochTotal else Pct := 0.0;
-  memKochLog.Lines.Add(Format('Round complete: %d/%d correct (%.1f%%)', [KochCorrect, KochTotal, Pct]));
+  memKochLog.Lines.Add(Format(T(sKochRoundCompleteFmt), [KochCorrect, KochTotal, Pct]));
 
   if (Pct >= 90.0) and (KochLevel < KochMaxLevel) then
   begin
     Inc(KochLevel);
-    memKochLog.Lines.Add(Format('Level up! Now practicing %d characters: %s',
+    memKochLog.Lines.Add(Format(T(sKochLevelUpFmt),
       [KochLevel, Copy(KochOrder, 1, KochLevel)]));
-    lblKochChars.Caption := 'Characters: ' + Copy(KochOrder, 1, KochLevel);
+    lblKochChars.Caption := Format(T(sKochCharactersFmt), [Copy(KochOrder, 1, KochLevel)]);
   end
   else if KochLevel >= KochMaxLevel then
-    memKochLog.Lines.Add('Full character set unlocked -- keep practicing for speed!')
+    memKochLog.Lines.Add(T(sKochFullUnlocked))
   else
-    memKochLog.Lines.Add('Keep practicing at this level: ' + Copy(KochOrder, 1, KochLevel));
+    memKochLog.Lines.Add(Format(T(sKochKeepPracticingFmt), [Copy(KochOrder, 1, KochLevel)]));
 end;
 
 { ------------------------------------------------------------------ }
@@ -410,13 +431,11 @@ end;
 { ------------------------------------------------------------------ }
 
 procedure TForm1.BuildSendTab;
-var
-  lbl: TLabel;
 begin
-  lbl := TLabel.Create(Self);
-  lbl.Parent := tsSend;
-  lbl.Left := 16; lbl.Top := 16;
-  lbl.Caption := 'Type text below and click Play to hear it in Morse.';
+  lblSendInstructions := TLabel.Create(Self);
+  lblSendInstructions.Parent := tsSend;
+  lblSendInstructions.Left := 16; lblSendInstructions.Top := 16;
+  lblSendInstructions.Caption := 'Type text below and click Play to hear it in Morse.';
 
   edtSendText := TEdit.Create(Self);
   edtSendText.Parent := tsSend;
@@ -428,10 +447,10 @@ begin
   btnSendPlay.Caption := 'Play';
   btnSendPlay.OnClick := @SendPlayClick;
 
-  lbl := TLabel.Create(Self);
-  lbl.Parent := tsSend;
-  lbl.Left := 16; lbl.Top := 84;
-  lbl.Caption := 'Morse pattern:';
+  lblMorsePatternLabel := TLabel.Create(Self);
+  lblMorsePatternLabel.Parent := tsSend;
+  lblMorsePatternLabel.Left := 16; lblMorsePatternLabel.Top := 84;
+  lblMorsePatternLabel.Caption := 'Morse pattern:';
 
   memSendPattern := TMemo.Create(Self);
   memSendPattern.Parent := tsSend;
@@ -542,14 +561,37 @@ begin
   end;
 end;
 
-procedure TForm1.BuildRandomTab;
+// Counts how many actual Morse characters Text contains -- i.e. how many
+// MorseForAt would hand a non-empty code to during playback. Spaces (word
+// gaps) and any unsupported character are not counted, since neither one
+// is itself a transmitted character. This is the same traversal
+// BuildMorseAudio uses, kept in sync with it deliberately.
+function CountMorseChars(const Text: String): Integer;
 var
-  lbl: TLabel;
+  i, Consumed: Integer;
+  Code: String;
 begin
-  lbl := TLabel.Create(Self);
-  lbl.Parent := tsRandom;
-  lbl.Left := 16; lbl.Top := 16;
-  lbl.Caption := 'Choose a source, then click Play. Each run uses 250 characters.';
+  Result := 0;
+  i := 1;
+  while i <= Length(Text) do
+  begin
+    if Text[i] = ' ' then
+    begin
+      Inc(i);
+      Continue;
+    end;
+    Code := MorseForAt(Text, i, Consumed);
+    if Code <> '' then Inc(Result);
+    Inc(i, Consumed);
+  end;
+end;
+
+procedure TForm1.BuildRandomTab;
+begin
+  lblRandomInstructions := TLabel.Create(Self);
+  lblRandomInstructions.Parent := tsRandom;
+  lblRandomInstructions.Left := 16; lblRandomInstructions.Top := 16;
+  lblRandomInstructions.Caption := 'Choose a source, then click Play. Each run uses 250 characters.';
 
   rbLetters := TRadioButton.Create(Self);
   rbLetters.Parent := tsRandom;
@@ -583,30 +625,69 @@ begin
   lblFileInfo.Caption := 'No file loaded.';
 
   OpenDialog1 := TOpenDialog.Create(Self);
-  OpenDialog1.Title := 'Select a text file';
-  OpenDialog1.Filter := 'Text files (*.txt)|*.txt|All files|*.*';
+
+  // Classic HST-style competitions set speed directly in characters/min on
+  // a 250-character text (the same length this tab already uses) rather
+  // than in WPM -- WPM only maps cleanly onto cpm for PARIS-shaped text,
+  // and a pure-digit group (every digit is a 5-element code) runs at a
+  // noticeably lower cpm than a pure-letter group at the same WPM. This
+  // lets a run be dialed to an exact cpm regardless of which source is
+  // selected; it only affects this one Play run, not the Settings tab.
+  cbTargetRate := TCheckBox.Create(Self);
+  cbTargetRate.Parent := tsRandom;
+  cbTargetRate.Left := 16; cbTargetRate.Top := 148; cbTargetRate.Width := 330;
+  cbTargetRate.Caption := 'Set an exact speed for this run (characters/min)';
+  cbTargetRate.Checked := False;
+  cbTargetRate.OnClick := @TargetRateClick;
+
+  speTargetCPM := TSpinEdit.Create(Self);
+  speTargetCPM.Parent := tsRandom;
+  speTargetCPM.Left := 352; speTargetCPM.Top := 144; speTargetCPM.Width := 70;
+  speTargetCPM.MinValue := 40; speTargetCPM.MaxValue := 300; speTargetCPM.Increment := 10;
+  speTargetCPM.Value := 100;
+  speTargetCPM.Enabled := False;
+
+  lblCpmUnit := TLabel.Create(Self);
+  lblCpmUnit.Parent := tsRandom;
+  lblCpmUnit.Left := 428; lblCpmUnit.Top := 148;
+  lblCpmUnit.Caption := 'characters/min';
 
   btnRandomPlay := TButton.Create(Self);
   btnRandomPlay.Parent := tsRandom;
-  btnRandomPlay.Left := 16; btnRandomPlay.Top := 152; btnRandomPlay.Width := 90;
+  btnRandomPlay.Left := 16; btnRandomPlay.Top := 180; btnRandomPlay.Width := 90;
   btnRandomPlay.Caption := 'Play';
   btnRandomPlay.OnClick := @RandomPlayClick;
 
   btnRandomStop := TButton.Create(Self);
   btnRandomStop.Parent := tsRandom;
-  btnRandomStop.Left := 112; btnRandomStop.Top := 152; btnRandomStop.Width := 90;
+  btnRandomStop.Left := 112; btnRandomStop.Top := 180; btnRandomStop.Width := 90;
   btnRandomStop.Caption := 'Stop';
   btnRandomStop.Enabled := False;
   btnRandomStop.OnClick := @RandomStopClick;
 
+  // Background on why this tab is built the way it is (250-character runs,
+  // the actual-rate readout, the characters/min target) -- classic
+  // High-Speed Telegraphy competition format, explained on demand rather
+  // than cluttering the tab itself.
+  btnContext := TButton.Create(Self);
+  btnContext.Parent := tsRandom;
+  btnContext.Left := 300; btnContext.Top := 180; btnContext.Width := 110;
+  btnContext.Caption := 'Context';
+  btnContext.OnClick := @ContextClick;
+
   lblRandomProgress := TLabel.Create(Self);
   lblRandomProgress.Parent := tsRandom;
-  lblRandomProgress.Left := 16; lblRandomProgress.Top := 188;
+  lblRandomProgress.Left := 16; lblRandomProgress.Top := 216;
   lblRandomProgress.Caption := '';
+
+  lblRandomRate := TLabel.Create(Self);
+  lblRandomRate.Parent := tsRandom;
+  lblRandomRate.Left := 16; lblRandomRate.Top := 236;
+  lblRandomRate.Caption := '';
 
   memRandomText := TMemo.Create(Self);
   memRandomText.Parent := tsRandom;
-  memRandomText.Left := 16; memRandomText.Top := 212;
+  memRandomText.Left := 16; memRandomText.Top := 260;
   memRandomText.Width := 520; memRandomText.Height := 160;
   memRandomText.ReadOnly := True;
   memRandomText.ScrollBars := ssVertical;
@@ -617,6 +698,16 @@ end;
 procedure TForm1.RandomModeClick(Sender: TObject);
 begin
   btnBrowseFile.Enabled := rbFileText.Checked;
+end;
+
+procedure TForm1.TargetRateClick(Sender: TObject);
+begin
+  speTargetCPM.Enabled := cbTargetRate.Checked;
+end;
+
+procedure TForm1.ContextClick(Sender: TObject);
+begin
+  ShowMessage(T(sContextInfo));
 end;
 
 procedure TForm1.BrowseFileClick(Sender: TObject);
@@ -631,15 +722,15 @@ begin
       SL.LoadFromFile(OpenDialog1.FileName);
       LoadedFileText := NormalizeWhitespace(SL.Text);
       LoadedFileName := OpenDialog1.FileName;
-      lblFileInfo.Caption := Format('Loaded "%s" (%d characters).',
+      lblFileInfo.Caption := Format(T(sFileLoadedFmt),
         [ExtractFileName(LoadedFileName), Length(LoadedFileText)]);
     except
       on E: Exception do
       begin
         LoadedFileText := '';
         LoadedFileName := '';
-        lblFileInfo.Caption := 'Could not read file.';
-        ShowMessage('Could not read file: ' + E.Message);
+        lblFileInfo.Caption := T(sCouldNotReadFile);
+        ShowMessage(Format(T(sCouldNotReadFileFmt), [E.Message]));
       end;
     end;
   finally
@@ -652,10 +743,15 @@ var
   Words: TStringList;
   Session: TWaveOutSession;
   i: Integer;
+  RunSettings: TTrainerSettings;
+  BaselineBuf: TAudioBuffer;
+  BaselineDurationSec, BaselineCPM, ScaleFactor: Double;
+  CharCount: Integer;
+  NothingToPlayText: String;
 begin
   if rbFileText.Checked and (LoadedFileText = '') then
   begin
-    ShowMessage('Please choose a text file first.');
+    ShowMessage(T(sPleaseChooseFile));
     Exit;
   end;
 
@@ -668,13 +764,42 @@ begin
 
   memRandomText.Lines.Text := RandomFullText;
 
+  RunSettings := Settings;
+  if cbTargetRate.Checked and (speTargetCPM.Value > 0) then
+  begin
+    // Measure what the Settings-tab WPM actually produces for THIS
+    // specific text, then scale WPM (and Farnsworth, keeping their ratio)
+    // so the run lands on the exact characters/min requested. Timing is
+    // linear in 1/WPM, so one measurement is enough to solve for the
+    // scale factor -- no need to search for it. This override is local to
+    // this one Play run; it never touches the Settings tab's own values.
+    CharCount := CountMorseChars(RandomFullText);
+    if CharCount > 0 then
+    begin
+      BuildMorseAudio(BaselineBuf, RandomFullText, RunSettings);
+      BaselineDurationSec := Length(BaselineBuf) / SAMPLE_RATE;
+      if BaselineDurationSec > 0 then
+      begin
+        BaselineCPM := CharCount * 60.0 / BaselineDurationSec;
+        if BaselineCPM > 0 then
+        begin
+          ScaleFactor := speTargetCPM.Value / BaselineCPM;
+          RunSettings.WPM := Max(5, Round(Settings.WPM * ScaleFactor));
+          RunSettings.FarnsworthWPM := Max(5, Round(Settings.FarnsworthWPM * ScaleFactor));
+        end;
+      end;
+    end;
+  end;
+
+  UpdateRandomRateLabel(RunSettings);
+
   // Keep one audio device open for the whole run instead of opening and
   // closing it per group -- that per-call setup cost was making the gap
   // between groups noticeably larger than the configured WPM, especially
   // at higher speeds.
   if not OpenWaveSession(Session) then
   begin
-    ShowMessage('Could not open an audio output device.');
+    ShowMessage(T(sCouldNotOpenAudio));
     Exit;
   end;
 
@@ -686,20 +811,23 @@ begin
   rbNumbers.Enabled := False;
   rbFileText.Enabled := False;
   btnBrowseFile.Enabled := False;
+  cbTargetRate.Enabled := False;
+  speTargetCPM.Enabled := False;
 
+  NothingToPlayText := T(sNothingToPlay);
   Words := TStringList.Create;
   try
     SplitWords(RandomFullText, Words);
     if Words.Count = 0 then
-      lblRandomProgress.Caption := 'Nothing to play.'
+      lblRandomProgress.Caption := NothingToPlayText
     else
       for i := 0 to Words.Count - 1 do
       begin
         if RandomStopRequested then Break;
-        lblRandomProgress.Caption := Format('Playing %d of %d...', [i + 1, Words.Count]);
+        lblRandomProgress.Caption := Format(T(sPlayingFmt), [i + 1, Words.Count]);
         Application.ProcessMessages;
         if RandomStopRequested then Break;
-        PlayTextOnSession(Session, Words[i] + ' ', Settings);
+        PlayTextOnSession(Session, Words[i] + ' ', RunSettings);
         Application.ProcessMessages;
       end;
   finally
@@ -708,9 +836,9 @@ begin
   end;
 
   if RandomStopRequested then
-    lblRandomProgress.Caption := 'Stopped.'
-  else if lblRandomProgress.Caption <> 'Nothing to play.' then
-    lblRandomProgress.Caption := 'Done.';
+    lblRandomProgress.Caption := T(sStopped)
+  else if lblRandomProgress.Caption <> NothingToPlayText then
+    lblRandomProgress.Caption := T(sDone);
 
   RandomRunning := False;
   btnRandomPlay.Enabled := True;
@@ -719,11 +847,58 @@ begin
   rbNumbers.Enabled := True;
   rbFileText.Enabled := True;
   btnBrowseFile.Enabled := rbFileText.Checked;
+  cbTargetRate.Enabled := True;
+  speTargetCPM.Enabled := cbTargetRate.Checked;
 end;
 
 procedure TForm1.RandomStopClick(Sender: TObject);
 begin
   RandomStopRequested := True;
+end;
+
+// Measures the actual throughput PlaySettings will produce for the
+// current RandomFullText -- built from the real generated audio, not
+// assumed from WPM -- and stores it for display (and for ApplyLocale to
+// reformat if the UI language changes before the next Play). A uniform
+// mix of random letters, and especially a pure-digit group (every digit
+// is a 5-element Morse code), both run slower in characters/min than the
+// same WPM would suggest for PARIS-shaped text, which is what this readout
+// is for.
+procedure TForm1.UpdateRandomRateLabel(const PlaySettings: TTrainerSettings);
+var
+  RateBuf: TAudioBuffer;
+  DurationSec: Double;
+  CharCount: Integer;
+begin
+  if RandomFullText = '' then
+  begin
+    HasRandomRate := False;
+    RefreshRandomRateLabel;
+    Exit;
+  end;
+
+  BuildMorseAudio(RateBuf, RandomFullText, PlaySettings);
+  DurationSec := Length(RateBuf) / SAMPLE_RATE;
+  CharCount := CountMorseChars(RandomFullText);
+
+  if DurationSec > 0 then
+  begin
+    LastRandomCPM := CharCount * 60.0 / DurationSec;
+    LastRandomWPM := LastRandomCPM / 5.0; // 1 "word" = 5 characters, by convention
+    HasRandomRate := True;
+  end
+  else
+    HasRandomRate := False;
+
+  RefreshRandomRateLabel;
+end;
+
+procedure TForm1.RefreshRandomRateLabel;
+begin
+  if HasRandomRate then
+    lblRandomRate.Caption := Format(T(sRandomActualRateFmt), [LastRandomCPM, LastRandomWPM])
+  else
+    lblRandomRate.Caption := '';
 end;
 
 { ------------------------------------------------------------------ }
@@ -732,12 +907,12 @@ end;
 
 procedure TForm1.BuildSettingsTab;
 var
-  lbl: TLabel;
+  i: Integer;
 begin
-  lbl := TLabel.Create(Self);
-  lbl.Parent := tsSettings;
-  lbl.Left := 16; lbl.Top := 20;
-  lbl.Caption := 'Character speed (WPM):';
+  lblCharSpeed := TLabel.Create(Self);
+  lblCharSpeed.Parent := tsSettings;
+  lblCharSpeed.Left := 16; lblCharSpeed.Top := 20;
+  lblCharSpeed.Caption := 'Character speed (WPM):';
 
   speWPM := TSpinEdit.Create(Self);
   speWPM.Parent := tsSettings;
@@ -753,10 +928,10 @@ begin
   cbUseFarnsworth.Checked := False;
   cbUseFarnsworth.OnClick := @SettingsChanged;
 
-  lbl := TLabel.Create(Self);
-  lbl.Parent := tsSettings;
-  lbl.Left := 36; lbl.Top := 88;
-  lbl.Caption := 'Effective spacing speed (WPM):';
+  lblEffectiveSpeed := TLabel.Create(Self);
+  lblEffectiveSpeed.Parent := tsSettings;
+  lblEffectiveSpeed.Left := 36; lblEffectiveSpeed.Top := 88;
+  lblEffectiveSpeed.Caption := 'Effective spacing speed (WPM):';
 
   speFarnsworth := TSpinEdit.Create(Self);
   speFarnsworth.Parent := tsSettings;
@@ -765,10 +940,10 @@ begin
   speFarnsworth.Enabled := False;
   speFarnsworth.OnChange := @SettingsChanged;
 
-  lbl := TLabel.Create(Self);
-  lbl.Parent := tsSettings;
-  lbl.Left := 16; lbl.Top := 124;
-  lbl.Caption := 'Tone frequency (Hz):';
+  lblToneFreq := TLabel.Create(Self);
+  lblToneFreq.Parent := tsSettings;
+  lblToneFreq.Left := 16; lblToneFreq.Top := 124;
+  lblToneFreq.Caption := 'Tone frequency (Hz):';
 
   speFreq := TSpinEdit.Create(Self);
   speFreq.Parent := tsSettings;
@@ -777,16 +952,30 @@ begin
   speFreq.Value := 700;
   speFreq.OnChange := @SettingsChanged;
 
-  lbl := TLabel.Create(Self);
-  lbl.Parent := tsSettings;
-  lbl.Left := 16; lbl.Top := 164;
-  lbl.Caption := 'With Farnsworth spacing off (the default), every gap -- between ' +
+  lblFarnsworthExplain := TLabel.Create(Self);
+  lblFarnsworthExplain.Parent := tsSettings;
+  lblFarnsworthExplain.Left := 16; lblFarnsworthExplain.Top := 164;
+  lblFarnsworthExplain.Caption := 'With Farnsworth spacing off (the default), every gap -- between ' +
     'letters, between groups/words, everywhere -- runs at the same speed ' +
     'as the letters themselves: true character speed, e.g. real 40 WPM ' +
     'throughout. Turn it on only if you want slower, beginner-friendly ' +
     'gaps while keeping each letter''s own sound realistic.';
-  lbl.WordWrap := True;
-  lbl.Width := 500;
+  lblFarnsworthExplain.WordWrap := True;
+  lblFarnsworthExplain.Width := 500;
+
+  lblLanguage := TLabel.Create(Self);
+  lblLanguage.Parent := tsSettings;
+  lblLanguage.Left := 16; lblLanguage.Top := 300;
+  lblLanguage.Caption := 'Language:';
+
+  cboLanguage := TComboBox.Create(Self);
+  cboLanguage.Parent := tsSettings;
+  cboLanguage.Left := 260; cboLanguage.Top := 296; cboLanguage.Width := 160;
+  cboLanguage.Style := csDropDownList;
+  for i := 0 to LanguageCount - 1 do
+    cboLanguage.Items.Add(LanguageName(TAppLanguage(i)));
+  cboLanguage.ItemIndex := Ord(CurrentLang);
+  cboLanguage.OnChange := @LanguageChanged;
 end;
 
 procedure TForm1.SettingsChanged(Sender: TObject);
@@ -811,6 +1000,77 @@ begin
   Settings.WPM := speWPM.Value;
   Settings.FarnsworthWPM := speFarnsworth.Value;
   Settings.Freq := speFreq.Value;
+end;
+
+procedure TForm1.LanguageChanged(Sender: TObject);
+begin
+  if cboLanguage.ItemIndex < 0 then Exit;
+  CurrentLang := TAppLanguage(cboLanguage.ItemIndex);
+  ApplyLocale;
+end;
+
+{ ------------------------------------------------------------------ }
+{ Applies every translated caption in the current language. Called once  }
+{ at startup (after the tabs are built) and again whenever the Settings- }
+{ tab language dropdown changes.                                         }
+{ ------------------------------------------------------------------ }
+
+procedure TForm1.ApplyLocale;
+begin
+  Caption := T(sAppTitle);
+
+  tsCopy.Caption := T(sTabCopy);
+  tsKoch.Caption := T(sTabKoch);
+  tsSend.Caption := T(sTabSend);
+  tsRandom.Caption := T(sTabRandom);
+  tsSettings.Caption := T(sTabSettings);
+
+  // Copy Practice tab
+  lblCopyInstructions.Caption := T(sCopyInstructions);
+  btnCopyStart.Caption := T(sStart);
+  btnCopyStop.Caption := T(sStop);
+  lblCopyYourAnswer.Caption := T(sYourAnswer);
+  UpdateCopyScoreLabel;
+
+  // Koch Trainer tab
+  lblKochInstructions.Caption := T(sKochInstructions);
+  lblKochChars.Caption := Format(T(sKochCharactersFmt), [Copy(KochOrder, 1, KochLevel)]);
+  btnKochStart.Caption := T(sStartRound);
+  btnKochStop.Caption := T(sStop);
+  lblKochYourAnswer.Caption := T(sYourAnswer);
+  UpdateKochScoreLabel;
+
+  // Send / Playback tab
+  lblSendInstructions.Caption := T(sSendInstructions);
+  btnSendPlay.Caption := T(sPlay);
+  lblMorsePatternLabel.Caption := T(sMorsePattern);
+
+  // Random Text tab
+  lblRandomInstructions.Caption := T(sRandomInstructions);
+  rbLetters.Caption := T(sRandomLetters);
+  rbNumbers.Caption := T(sRandomNumbers);
+  rbFileText.Caption := T(sRandomFileText);
+  btnBrowseFile.Caption := T(sBrowse);
+  if LoadedFileName <> '' then
+    lblFileInfo.Caption := Format(T(sFileLoadedFmt), [ExtractFileName(LoadedFileName), Length(LoadedFileText)])
+  else
+    lblFileInfo.Caption := T(sNoFileLoaded);
+  OpenDialog1.Title := T(sSelectTextFile);
+  OpenDialog1.Filter := T(sFilterTextFiles) + ' (*.txt)|*.txt|' + T(sFilterAllFiles) + '|*.*';
+  cbTargetRate.Caption := T(sUseTargetRate);
+  lblCpmUnit.Caption := T(sCpmUnit);
+  btnRandomPlay.Caption := T(sPlay);
+  btnRandomStop.Caption := T(sStop);
+  btnContext.Caption := T(sContextButton);
+  RefreshRandomRateLabel;
+
+  // Settings tab
+  lblCharSpeed.Caption := T(sCharSpeedLabel);
+  cbUseFarnsworth.Caption := T(sUseFarnsworth);
+  lblEffectiveSpeed.Caption := T(sEffectiveSpeedLabel);
+  lblToneFreq.Caption := T(sToneFreqLabel);
+  lblFarnsworthExplain.Caption := T(sFarnsworthExplain);
+  lblLanguage.Caption := T(sLanguageLabel);
 end;
 
 end.

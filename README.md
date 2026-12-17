@@ -20,6 +20,7 @@ Each subfolder has its own `README.md` with full build instructions,
 feature notes, and known limitations. Start there for the version you
 want to build.
 
+**Update 16. Dec. 2026: Locale for major languages, updated high speed training, ini file to keep settings.**
 ## Which one should I build?
 
 The Lazarus version is the actively developed one — it has the full
